@@ -10,12 +10,16 @@ type User struct {
 	ID      string
 	Name    string
 	Balance float64
+	mu      sync.Mutex
 }
 
 func (u *User) Deposit(amount float64) error {
 	if amount <= 0 {
 		return errors.New("invalid amount")
 	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
 	u.Balance += amount
 	return nil
 }
@@ -24,9 +28,14 @@ func (u *User) Withdraw(amount float64) error {
 	if amount <= 0 {
 		return errors.New("invalid amount")
 	}
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
 	if u.Balance < amount {
 		return errors.New("insufficient funds")
 	}
+
 	u.Balance -= amount
 	return nil
 }
@@ -38,18 +47,17 @@ type Transaction struct {
 }
 
 type PaymentSystem struct {
-	Users        map[string]User
+	Users        map[string]*User
 	Transactions []Transaction
-	mu           sync.Mutex
 }
 
 func NewPaymentSystem() *PaymentSystem {
 	return &PaymentSystem{
-		Users:        make(map[string]User),
+		Users:        make(map[string]*User),
 		Transactions: make([]Transaction, 0),
 	}
 }
-func (ps *PaymentSystem) AddUser(u User) {
+func (ps *PaymentSystem) AddUser(u *User) {
 	ps.Users[u.ID] = u
 }
 
@@ -58,8 +66,6 @@ func (ps *PaymentSystem) AddTransaction(t Transaction) {
 }
 
 func (ps *PaymentSystem) ProcessingTransactions(t Transaction) error {
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
 
 	fromUser, ok := ps.Users[t.FromID]
 	if !ok {
@@ -69,15 +75,12 @@ func (ps *PaymentSystem) ProcessingTransactions(t Transaction) error {
 	if !ok {
 		return errors.New("to user not found")
 	}
-	if err := (&fromUser).Withdraw(t.Amount); err != nil {
+	if err := fromUser.Withdraw(t.Amount); err != nil {
 		return err
 	}
-	if err := (&toUser).Deposit(t.Amount); err != nil {
+	if err := toUser.Deposit(t.Amount); err != nil {
 		return err
 	}
-
-	ps.Users[t.FromID] = fromUser
-	ps.Users[t.ToID] = toUser
 
 	return nil
 }
@@ -95,9 +98,9 @@ func (ps *PaymentSystem) Worker(ch <-chan Transaction, wg *sync.WaitGroup) {
 func main() {
 	ps := NewPaymentSystem()
 
-	ps.AddUser(User{ID: "u1", Name: "Alice", Balance: 1000})
-	ps.AddUser(User{ID: "u2", Name: "Bob", Balance: 250})
-	ps.AddUser(User{ID: "u3", Name: "Charlie", Balance: 50})
+	ps.AddUser(&User{ID: "u1", Name: "Alice", Balance: 1000})
+	ps.AddUser(&User{ID: "u2", Name: "Bob", Balance: 250})
+	ps.AddUser(&User{ID: "u3", Name: "Charlie", Balance: 50})
 
 	ps.AddTransaction(Transaction{FromID: "u1", ToID: "u2", Amount: 200})
 	ps.AddTransaction(Transaction{FromID: "u2", ToID: "u3", Amount: 100})
